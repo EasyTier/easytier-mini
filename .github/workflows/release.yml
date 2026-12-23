@@ -461,3 +461,30 @@ jobs:
           fi
           gh release edit "${publish_args[@]}" \
             --repo "$GITHUB_REPOSITORY"
+
+      - name: Check out main for stable downloads
+        if: ${{ !inputs.prerelease }}
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+          path: mini
+
+      - name: Update README downloads
+        if: ${{ !inputs.prerelease }}
+        working-directory: mini
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          sed -i -E "/^## Quick downloads$/,/^## / s/v[0-9]+\.[0-9]+\.[0-9]+/$RELEASE_TAG/g" README.md
+          for asset in ../release-assets/*; do
+            grep -Fq "/releases/download/$RELEASE_TAG/$(basename "$asset")" README.md
+          done
+
+          if git diff --quiet -- README.md; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: update mini downloads to $RELEASE_TAG" -- README.md
+          git push origin HEAD:main
