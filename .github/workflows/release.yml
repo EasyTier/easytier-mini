@@ -45,8 +45,8 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
 
-          if [[ "$PRERELEASE" == "false" ]]; then
-            test "$SOURCE_REF" = "$RELEASE_TAG"
+          if [[ "$PRERELEASE" == "false" && "$SOURCE_REF" != "$RELEASE_TAG" ]]; then
+            [[ "$SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]
           fi
 
           for endpoint in \
@@ -74,7 +74,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: EasyTier/EasyTier
-          ref: ${{ inputs.prerelease && inputs.source_ref || format('refs/tags/{0}', inputs.release_tag) }}
+          ref: ${{ (inputs.prerelease || inputs.source_ref != inputs.release_tag) && inputs.source_ref || format('refs/tags/{0}', inputs.release_tag) }}
           fetch-depth: 1
           path: source
           persist-credentials: false
@@ -83,6 +83,8 @@ jobs:
         id: source
         working-directory: source
         env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
@@ -103,7 +105,14 @@ jobs:
                 "refs/tags/$RELEASE_TAG" | awk 'NR == 1 { print $1 }')
             fi
             test -n "$tag_sha"
-            test "$source_sha" = "$tag_sha"
+            if [[ "$SOURCE_REF" == "$RELEASE_TAG" ]]; then
+              test "$source_sha" = "$tag_sha"
+            else
+              test "$source_sha" = "$SOURCE_REF"
+              compare="repos/EasyTier/EasyTier/compare"
+              test "$(gh api "$compare/$tag_sha...$source_sha" --jq .merge_base_commit.sha)" = "$tag_sha"
+              test "$(gh api "$compare/$source_sha...main" --jq .merge_base_commit.sha)" = "$source_sha"
+            fi
           fi
 
           echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
@@ -250,7 +259,7 @@ jobs:
         with:
           toolchain: "1.95"
           target: ${{ matrix.builder != 'mips' && matrix.target || '' }}
-          components: ${{ matrix.builder == 'mips' && 'rust-src' || '' }}
+          components: ${{ (matrix.builder == 'mips' || matrix.artifact == 'linux-x86_64') && 'rust-src' || '' }}
           cache: false
           rustflags: ""
 
@@ -313,6 +322,9 @@ jobs:
           case "${{ matrix.builder }}" in
             cargo)
               if [[ "$TARGET" == "x86_64-unknown-linux-musl" ]]; then
+                if [[ -x ./easytier-contrib/easytier-mini/build-x86_64.sh ]]; then
+                  exec ./easytier-contrib/easytier-mini/build-x86_64.sh
+                fi
                 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=clang
                 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-fuse-ld=lld"
               fi
@@ -343,12 +355,16 @@ jobs:
 
           case "$TARGET" in
             x86_64-unknown-linux-musl)
-              test "$(wc -c < package/easytier-mini)" -lt 5000000
+              limit=5000000
               ;;
             mips-unknown-linux-musl|mipsel-unknown-linux-musl)
-              test "$(wc -c < package/easytier-mini)" -lt 5500000
+              limit=5500000
               ;;
+            *) exit 0 ;;
           esac
+          bytes=$(wc -c < package/easytier-mini)
+          echo "$TARGET: $bytes bytes (must be less than $limit)"
+          test "$bytes" -lt "$limit"
 
       - name: Upload artifact
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

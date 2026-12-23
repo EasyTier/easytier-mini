@@ -10,8 +10,9 @@ contains release automation only.
 
 The current build is the
 [`v2.7.2`](https://github.com/EasyTier/easytier-mini/releases/tag/v2.7.2)
-release, built from the
+release. Its base is the
 [EasyTier v2.7.2 source tag](https://github.com/EasyTier/EasyTier/tree/v2.7.2).
+The release notes link to the exact commit used for the build.
 Choose your platform below to download it directly.
 
 | System | Architecture | Download |
@@ -59,8 +60,12 @@ Run the **Release easytier-mini** workflow and provide:
 - `release_tag`: the tag to create in this repository
 - `prerelease`: whether the release is a development preview
 
-Stable releases must use the same tag as the corresponding EasyTier release,
-and the tag must match the version declared by the `easytier-mini` crate.
+For a stable release, set both refs to the corresponding EasyTier tag.
+If a build fix landed after the tag, set `source_ref` to the full 40-character
+commit SHA on EasyTier's `main` branch. That commit must include the tag in
+its history. In both cases, `release_tag` must match the version declared by
+the `easytier-mini` crate.
+
 After publishing a stable release, the workflow updates Quick downloads on
 `main`. Prereleases may build an explicitly recorded development commit
 and leave Quick downloads unchanged.
